@@ -2052,7 +2052,13 @@ impl App {
             let refs = if s.reference.is_empty() { vec![] } else { vec![s.reference.clone()] };
             let skipped = self.h.is_skipped(&base_call(&s.activator), band, &mode, &refs);
             let mut cells = vec![
-                Cell { text: ago(&s.spot_time, now), stale: age_minutes(&s.spot_time, now).unwrap_or(0) > STALE_MINUTES, ..Default::default() },
+                Cell {
+                    text: ago(&s.spot_time, now),
+                    stale: age_minutes(&s.spot_time, now).unwrap_or(0) > STALE_MINUTES,
+                    link: Some(format!("https://pskreporter.info/pskmap#preset&callsign={}&txrx=tx&timerange=900&mapCenter=-0.3901,-10.3390,2.70", s.activator.trim())),
+                    link_tip: Some("Click to see where they're heard on PSK Reporter".into()),
+                    ..Default::default()
+                },
                 Cell::text(self.heard_text(&s.activator)),
                 Cell { text: s.activator.clone(), link: Some(format!("https://pota.app/profile/{}", base_call(&s.activator))), link_tip: Some(call_tip), suffix, ..Default::default() },
                 Cell::text(self.hz_text(&s.activator)),

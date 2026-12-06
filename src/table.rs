@@ -477,7 +477,7 @@ impl Table {
                     let top = baseline + 2.0 - font.m.ascent;
                     x += ui::text_on(ui, &clip, Pos2::new(x, top), glyph, font, color, text_bg);
                 } else if let (Some(url), false) = (&c.link, c.text.is_empty()) {
-                    let w = ui::text_on(ui, &clip, Pos2::new(x, text_top(&f.ui)), &c.text, &f.ui, if t.ignored { p.ignored_text } else { p.link }, text_bg);
+                    let w = ui::text_on(ui, &clip, Pos2::new(x, text_top(&f.ui)), &c.text, &f.ui, if t.ignored { p.ignored_text } else if c.stale { stale_color(p, row_bg) } else { p.link }, text_bg);
                     let rr = Rect::from_min_size(Pos2::new(x, line_top), Vec2::new(w, line_h));
                     if hover_ok && pointer.is_some_and(|pp| rr.contains(pp)) {
                         hand = true;
