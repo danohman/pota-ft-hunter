@@ -1237,7 +1237,10 @@ impl App {
             return;
         }
         let my_call = self.h.status.as_ref().map(|s| s.de_call.clone()).unwrap_or_default();
-        let r = respot::Respot::new(q, &my_call, &entry.ref_, &entry.band);
+        let dial = self.h.status.as_ref().map_or(0, |s| s.dial_freq);
+        let spots = self.h.spots.as_ref().map(|t| t.spots_for_mode(&q.dx_call, &entry.band, &entry.mode)).unwrap_or_default();
+        let freq = respot::spot_hz(&spots, &entry.ref_, q.tx_freq, dial);
+        let r = respot::Respot::new(q, freq, &my_call, &entry.ref_, &entry.band);
         if r.spotter.is_empty() {
             self.log("Not respotting: your call isn't known yet", Tag::Info);
             return;

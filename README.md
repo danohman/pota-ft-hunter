@@ -188,7 +188,7 @@ The counts come from your pota.app account and refresh every 30 minutes, so toda
 
 ### Respotting
 
-With **Settings > Connections > Respot to pota.app after each QSO** on (the default), each QSO WSJT-X logs also posts a spot for that activator on pota.app, the way you would by hand. It needs your pota.app sign-in and a park the program has confirmed, and in Dry run it only logs "would respot". The comment is a template you can edit under **Settings > Connections > Respot message**; the default is `{MODE}: S:{RST_SENT} / R:{RST_RCVD}`. These placeholders are filled in: `{RST_RCVD}` `{RST_SENT}` `{CALL}` `{PARK}` `{FREQ}` `{BAND}` `{MODE}` `{MY_CALL}` `{APP_VERSION}`.
+With **Settings > Connections > Respot to pota.app after each QSO** on (the default), each QSO WSJT-X logs also posts a spot for that activator on pota.app, the way you would by hand. The spot (and `{FREQ}`) keeps the frequency the activator is already spotted on, whatever your transmit offset; if their spot is gone by then, it uses your dial frequency. It needs your pota.app sign-in and a park the program has confirmed, and in Dry run it only logs "would respot". The comment is a template you can edit under **Settings > Connections > Respot message**; the default is `{MODE}: S:{RST_SENT} / R:{RST_RCVD}`. These placeholders are filled in: `{RST_RCVD}` `{RST_SENT}` `{CALL}` `{PARK}` `{FREQ}` `{BAND}` `{MODE}` `{MY_CALL}` `{APP_VERSION}`.
 
 ## Radio (CAT) settings
 
