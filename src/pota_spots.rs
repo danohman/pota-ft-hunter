@@ -11,7 +11,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::events::{Event, Post};
-use crate::hunter::{band_for, base_call};
+use crate::hunter::{band_for, station_call};
 
 pub const SPOTS_URL: &str = "https://api.pota.app/v1/spots";
 pub const USER_AGENT: &str = concat!("pota-ft-hunter/", env!("CARGO_PKG_VERSION"));
@@ -160,7 +160,7 @@ impl SpotTable {
                 spot_time: text(s, "spotTime"),
                 pos: park_pos(s),
             };
-            let key = base_call(&call);
+            let key = station_call(&call);
             match t.index.get(&key) {
                 Some(&i) => t.calls[i].1.push(spot),
                 None => {
@@ -221,7 +221,7 @@ impl SpotTable {
     /// The spots of `call` on `band` in `mode` that the program filter hides (so the Programs
     /// button can say a filtered station was heard).
     pub fn hidden_spots_for_mode(&self, call: &str, band: &str, mode: &str) -> Vec<&Spot> {
-        let Some(&i) = self.index.get(&base_call(call)) else { return Vec::new() };
+        let Some(&i) = self.index.get(&station_call(call)) else { return Vec::new() };
         self.calls[i].1.iter().filter(|s| s.band == Some(band) && s.mode.eq_ignore_ascii_case(mode) && !self.shown(s)).collect()
     }
 
@@ -231,7 +231,7 @@ impl SpotTable {
     }
 
     pub fn spots_for(&self, call: &str, band: Option<&str>) -> Vec<&Spot> {
-        let Some(&i) = self.index.get(&base_call(call)) else { return Vec::new() };
+        let Some(&i) = self.index.get(&station_call(call)) else { return Vec::new() };
         self.calls[i]
             .1
             .iter()

@@ -119,10 +119,10 @@ impl LogView {
                 }
             }
             // only the newest line about a station keeps its buttons
-            if let Some(call) = a.kind.call().map(crate::hunter::base_call) {
+            if let Some(call) = a.kind.call().map(crate::hunter::station_call) {
                 for l in self.lines.iter_mut() {
                     let before = l.buttons.len();
-                    l.buttons.retain(|b| b.kind.call().map(crate::hunter::base_call).as_deref() != Some(call.as_str()));
+                    l.buttons.retain(|b| b.kind.call().map(crate::hunter::station_call).as_deref() != Some(call.as_str()));
                     if l.buttons.len() != before {
                         l.laid = None;
                     }

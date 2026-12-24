@@ -47,8 +47,8 @@ impl App {
             return;
         }
         let Some(me) = self.h.status.as_ref().and_then(|s| crate::geo::grid_center(&s.de_grid)) else { return };
-        let base = base_call(&call);
-        let Some(pos) = self.h.spots.as_ref().and_then(|t| t.all().find(|s| base_call(&s.activator) == base && s.pos.is_some()).and_then(|s| s.pos)) else { return };
+        let base = station_call(&call);
+        let Some(pos) = self.h.spots.as_ref().and_then(|t| t.all().find(|s| station_call(&s.activator) == base && s.pos.is_some()).and_then(|s| s.pos)) else { return };
         self.rot_aimed = call.clone();
         let want = crate::geo::bearing(me, pos);
         let (host, port, dead, post, state) = (self.s.rotctld_host.trim().to_string(), self.s.rotctld_port, self.s.rotctld_deadband as f64, self.post.clone(), self.rot.clone());

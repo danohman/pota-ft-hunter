@@ -40,7 +40,22 @@ fn has_upper(s: &str) -> bool {
     s.chars().any(|c| c.is_ascii_uppercase())
 }
 
-/// Core callsign: "K1ABC/P", "VE3/K1ABC", "<K1ABC>" -> "K1ABC".
+/// The key a station is matched by (spots, worked, skips, the QSO): the whole callsign, so
+/// "W1AW/1KY", "W1AW/2MI" and "W1AW" are three stations. Only the trailing operating
+/// suffixes go: "K1ABC/P" -> "K1ABC".
+pub fn station_call(call: &str) -> String {
+    let c = call.trim().trim_matches(|ch| ch == '<' || ch == '>').to_uppercase();
+    let mut parts: Vec<&str> = c.split('/').filter(|p| !p.is_empty()).collect();
+    while parts.len() > 1 && parts.last().is_some_and(|p| OPERATING_SUFFIXES.contains(p)) {
+        parts.pop();
+    }
+    parts.join("/")
+}
+
+const OPERATING_SUFFIXES: &[&str] = &["P", "M", "MM", "AM", "QRP"];
+
+/// Core callsign: "K1ABC/P", "VE3/K1ABC", "<K1ABC>" -> "K1ABC". For what belongs to the
+/// license holder (pota.app profile and hunt counts, our own call), never for matching.
 pub fn base_call(call: &str) -> String {
     let c = call.trim().trim_matches(|ch| ch == '<' || ch == '>').to_uppercase();
     let parts: Vec<&str> = c.split('/').filter(|p| !p.is_empty()).collect();
@@ -98,7 +113,7 @@ pub fn shown(message: &str) -> String {
 /// core call we track it by) when the message doesn't carry it.
 pub fn sent_call(call: &str, d: Option<&Decode>) -> String {
     d.and_then(|d| parse_message(&d.message))
-        .filter(|p| base_call(&p.call) == base_call(call))
+        .filter(|p| station_call(&p.call) == station_call(call))
         .map_or_else(|| call.to_string(), |p| p.call)
 }
 
@@ -387,7 +402,7 @@ pub trait HunterIo {
     fn log_window_open(&mut self) -> Option<bool>;
 }
 
-pub type SkipKey = (String, String, String, String); // (base call, band, mode, park ref)
+pub type SkipKey = (String, String, String, String); // (station_call, band, mode, park ref)
 
 fn sign_off(message: &str) -> String {
     let t = untagged(message).to_uppercase();
@@ -398,14 +413,16 @@ fn sign_off(message: &str) -> String {
     }
 }
 
-/// True for "<to> <from> RR73|RRR|73" (tags stripped).
-fn is_final(message: &str, to_call: &str, from_call: &str) -> bool {
+/// True for "<to> <from> RR73|RRR|73" (tags stripped). `me` is our own call, matched by
+/// its core; the other station is matched by its whole call.
+fn is_final(message: &str, to_call: &str, from_call: &str, me: &str) -> bool {
+    let is = |tok: &str, want: &str| if want == me { base_call(tok) == want } else { station_call(tok) == want };
     let t = untagged(message).to_uppercase();
     let toks: Vec<&str> = t.split_whitespace().collect();
     toks.len() >= 3
         && ["RR73", "RRR", "73"].contains(&toks[2])
-        && base_call(toks[0]) == to_call
-        && base_call(toks[1]) == from_call
+        && is(toks[0], to_call)
+        && is(toks[1], from_call)
 }
 
 pub struct Hunter {
@@ -461,7 +478,7 @@ pub struct Hunter {
     pub answer_callers: bool,
     /// "JA 20m FT8" keys (pota_spots::hide_key): programs hidden on that band and mode, hunting included
     pub hidden_programs: HashSet<String>,
-    /// base calls ignored for good on every band and mode (from settings)
+    /// calls (station_call) ignored for good on every band and mode (from settings)
     pub ignored: HashSet<String>,
     /// also call a station that has just sent 73/RR73 to someone
     pub pounce_signoffs: bool,
@@ -473,20 +490,20 @@ pub struct Hunter {
     /// today's QSOs (several per call if parks differ)
     pub worked: Vec<WorkedEntry>,
     pub utc_date: NaiveDate,
-    /// (base_call, band)
+    /// (station_call, band)
     pub pota_cq_seen: HashSet<(String, String)>,
-    /// base_call -> (ref, park)
+    /// station_call -> (ref, park)
     pub known_ref: HashMap<String, (String, String)>,
-    /// base_call -> clock deadline
+    /// station_call -> clock deadline
     pub cooloff: HashMap<String, f64>,
-    /// base_call -> clock deadline: the operator halted Tx on this station; a fresh CQ/73 from it
+    /// station_call -> clock deadline: the operator halted Tx on this station; a fresh CQ/73 from it
     /// is offered (Call now / Skip) but never called automatically
     pub halted: HashMap<String, f64>,
     /// the operator skipped these today
     pub skipped: HashSet<SkipKey>,
-    /// base_call -> (target we let go of, deadline); see set_target
+    /// station_call -> (target we let go of, deadline); see set_target
     pub recent: HashMap<String, (Target, f64)>,
-    /// base_call -> clock deadline for answering a late reply
+    /// station_call -> clock deadline for answering a late reply
     pub gave_up: HashMap<String, f64>,
     dupe_logged: HashMap<(String, String, String, Vec<String>), f64>,
     pub pending: Vec<Candidate>,
@@ -694,7 +711,7 @@ impl Hunter {
                 || (Some(band) == here_band && sp.mode == here_mode)
                 || worked.contains(r)
                 || (self.new_parks_only && !(self.park_is_new)(r))
-                || self.is_skipped(&base_call(&sp.activator), band, &sp.mode, &[r.to_string()])
+                || self.is_skipped(&station_call(&sp.activator), band, &sp.mode, &[r.to_string()])
             {
                 continue;
             }
@@ -732,7 +749,7 @@ impl Hunter {
                 || !self.spot_fresh(sp)
                 || worked.contains(r)
                 || (self.new_parks_only && !(self.park_is_new)(r))
-                || self.is_skipped(&base_call(&sp.activator), band, &sp.mode, &[r.to_string()])
+                || self.is_skipped(&station_call(&sp.activator), band, &sp.mode, &[r.to_string()])
             {
                 continue;
             }
@@ -872,7 +889,7 @@ impl Hunter {
         if !e.ref_.is_empty() || !e.park.is_empty() {
             return format!("{} {}", e.ref_, e.park).trim().to_string();
         }
-        if self.pota_cq_seen.contains(&(base_call(&e.call), e.band.clone())) {
+        if self.pota_cq_seen.contains(&(station_call(&e.call), e.band.clone())) {
             "CQ POTA (Not spotted)".into()
         } else {
             "Unknown".into()
@@ -929,11 +946,11 @@ impl Hunter {
 
     /// Indexes of today's QSOs with call on band/mode.
     pub fn worked_entries(&self, call: &str, band: &str, mode: &str) -> Vec<usize> {
-        let bc = base_call(call);
+        let bc = station_call(call);
         self.worked
             .iter()
             .enumerate()
-            .filter(|(_, e)| base_call(&e.call) == bc && e.band == band && e.mode == mode)
+            .filter(|(_, e)| station_call(&e.call) == bc && e.band == band && e.mode == mode)
             .map(|(i, _)| i)
             .collect()
     }
@@ -965,7 +982,7 @@ impl Hunter {
     /// with no park covers every park; with `refs` empty (park unknown) any skip of
     /// the station on this band and mode counts.
     pub fn is_skipped(&self, call: &str, band: &str, mode: &str, refs: &[String]) -> bool {
-        if self.ignored.contains(&base_call(call)) {
+        if self.ignored.contains(&station_call(call)) {
             return true; // ignored for good, everywhere
         }
         let keys: Vec<&SkipKey> =
@@ -980,7 +997,7 @@ impl Hunter {
     /// park, and stop transmitting if it is who we are calling. `ref_` None: the
     /// park it is spotted at now.
     pub fn skip(&mut self, call: &str, ref_: Option<&str>) {
-        let call = base_call(call);
+        let call = station_call(call);
         let (band, mode) = (self.band_s(), self.mode());
         let ref_ = match ref_ {
             Some(r) => r.to_string(),
@@ -1002,7 +1019,7 @@ impl Hunter {
         let st = self.status.clone();
         let calling = self.target_.as_ref().is_some_and(|t| t.call == call);
         let manual = st.as_ref().is_some_and(|s| {
-            !s.dx_call.is_empty() && base_call(&s.dx_call) == call && (s.tx_enabled || s.transmitting)
+            !s.dx_call.is_empty() && station_call(&s.dx_call) == call && (s.tx_enabled || s.transmitting)
         });
         let mut halted = String::new();
         if calling || manual {
@@ -1021,7 +1038,7 @@ impl Hunter {
     /// Ignore `call` for good on every band and mode (the app saves it in the
     /// settings): a skip that never expires, so Tx is halted if needed.
     pub fn ignore(&mut self, call: &str) {
-        let call = base_call(call);
+        let call = station_call(call);
         if self.ignored.insert(call.clone()) {
             let halted = self.drop_call(&call);
             self.log(format!("Ignoring {call} permanently on all bands and modes{halted}"), Tag::Skip);
@@ -1031,7 +1048,7 @@ impl Hunter {
 
     /// Stop ignoring `call`.
     pub fn unignore(&mut self, call: &str) {
-        let call = base_call(call);
+        let call = station_call(call);
         if self.ignored.remove(&call) {
             self.log(format!("No longer ignoring {call}"), Tag::Info);
             self.worked_did_change();
@@ -1040,7 +1057,7 @@ impl Hunter {
 
     /// Take back a skip (the station is fair game again today).
     pub fn unskip(&mut self, call: &str, ref_: &str) {
-        let call = base_call(call);
+        let call = station_call(call);
         let (band, mode) = (self.band_s(), self.mode());
         let before = self.skipped.len();
         self.skipped.retain(|k| {
@@ -1120,7 +1137,7 @@ impl Hunter {
         }
         // remember who we were calling: its next CQ or 73 is offered again, not ignored
         let call = self.target_.as_ref().map(|t| t.call.clone()).or_else(|| {
-            self.status.as_ref().filter(|s| !s.dx_call.is_empty()).map(|s| base_call(&s.dx_call))
+            self.status.as_ref().filter(|s| !s.dx_call.is_empty()).map(|s| station_call(&s.dx_call))
         });
         if let Some(call) = call {
             let until = self.now() + Self::COOLOFF_SECONDS;
@@ -1191,7 +1208,7 @@ impl Hunter {
         }
 
         if self.cq_enabled && self.target_.is_none() && self.engaged(&st, None) {
-            self.adopt(&base_call(&st.dx_call));
+            self.adopt(&station_call(&st.dx_call));
         }
         if self.cq_started {
             if st.tx_enabled || st.transmitting {
@@ -1210,7 +1227,7 @@ impl Hunter {
         // Until WSJT-X has switched its DX call to our target, its Status still
         // describes whatever it was doing before (e.g. the end of your own CQ QSO
         // when you click Answer), so don't judge the target by it yet.
-        if !st.dx_call.is_empty() && base_call(&st.dx_call) == t.call {
+        if !st.dx_call.is_empty() && station_call(&st.dx_call) == t.call {
             t.seen_dx = true;
         }
         if t.seen_dx && (st.tx_enabled || st.transmitting) {
@@ -1239,7 +1256,7 @@ impl Hunter {
             self.target_ = Some(t);
             return;
         }
-        if !st.dx_call.is_empty() && base_call(&st.dx_call) != t.call {
+        if !st.dx_call.is_empty() && station_call(&st.dx_call) != t.call {
             self.log(format!("Operator changed DX call to {}; letting go of {}", st.dx_call, t.call), Tag::Info);
             self.target_ = Some(t);
             self.set_target(None);
@@ -1250,7 +1267,7 @@ impl Hunter {
         // sent, and seen_dx rules out an earlier QSO's message.
         // Not a stale one: WSJT-X keeps the last-sent message (and DX call) from an earlier
         // QSO with this same call, e.g. "G5ACE/P WD4DAN RR73" hours later (found 2026-11-25).
-        if t.tx_changed && is_final(&st.tx_message, &t.call, &self.my_call()) {
+        if t.tx_changed && is_final(&st.tx_message, &t.call, &self.my_call(), &self.my_call()) {
             self.qso_complete(&mut t);
         }
         let waiting = !t.answered || (t.replying && !t.heard);
@@ -1365,14 +1382,14 @@ impl Hunter {
         self.cycle_dirty = true;
         self.last_decode_at = self.now();
         let Some(p) = p else { return };
-        let call = base_call(&p.call);
+        let call = station_call(&p.call);
         let me = self.my_call();
-        if call != me {
+        if base_call(&call) != me {
             self.cycle_calls.insert(call.clone());
         }
         if !p.to.is_empty() && base_call(&p.to) != me {
             if let Some(t) = self.target_.as_mut().filter(|t| t.call == call && !t.answered) {
-                t.busy_with = Some(base_call(&p.to));
+                t.busy_with = Some(station_call(&p.to));
             }
         }
         if !p.to.is_empty() && base_call(&p.to) == me {
@@ -1389,7 +1406,7 @@ impl Hunter {
                     t.heard = true;
                     self.log(format!("{} replied: {}", p.call, shown(&d.message)), Tag::Worked);
                 }
-                if is_final(&d.message, &me, &call) {
+                if is_final(&d.message, &me, &call, &me) {
                     self.qso_complete(&mut t);
                 }
                 self.target_ = Some(t);
@@ -1420,7 +1437,7 @@ impl Hunter {
             }
             return;
         }
-        if call == me {
+        if base_call(&call) == me {
             return;
         }
 
@@ -1572,7 +1589,7 @@ impl Hunter {
         if !s.tx_enabled {
             return false;
         }
-        if !s.dx_call.is_empty() && base_call(&s.dx_call) == call {
+        if !s.dx_call.is_empty() && station_call(&s.dx_call) == call {
             return true;
         }
         if self.cq_idle() {
@@ -1714,9 +1731,9 @@ impl Hunter {
             return;
         }
         let engaged = self.status.as_ref().is_some_and(|st| {
-            st.tx_enabled && !st.dx_call.is_empty() && base_call(&st.dx_call) == call
+            st.tx_enabled && !st.dx_call.is_empty() && station_call(&st.dx_call) == call
         });
-        if !(engaged || is_final(&d.message, &self.my_call(), call)) {
+        if !(engaged || is_final(&d.message, &self.my_call(), call, &self.my_call())) {
             return;
         }
         let (mut t, _) = self.recent.remove(call).unwrap();
@@ -1839,7 +1856,7 @@ impl Hunter {
     /// Record a logged QSO. Returns the WorkedEntry (with park info).
     pub fn handle_qso_logged(&mut self, q: &QsoLogged) -> WorkedEntry {
         self.check_new_day();
-        let call = base_call(&q.dx_call);
+        let call = station_call(&q.dx_call);
         let band = band_for(q.tx_freq).map(str::to_string).unwrap_or_else(|| self.band_s());
         let mode = if q.mode.is_empty() { self.mode() } else { q.mode.to_uppercase() };
         let when = q.time_off.unwrap_or_else(|| (self.utcnow)());
@@ -2030,7 +2047,7 @@ impl Hunter {
         if !(st.tx_enabled && !st.dx_call.is_empty()) {
             return false;
         }
-        let c = base_call(&st.dx_call);
+        let c = station_call(&st.dx_call);
         if call.is_some_and(|x| x != c) {
             return false;
         }

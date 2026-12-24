@@ -24,7 +24,7 @@ use crate::cat::RigClient;
 use crate::cycles::{self, PeriodDetector};
 use crate::dialogs::{self, Dialog, DialogKind};
 use crate::events::{Event, Post};
-use crate::hunter::{base_call, parse_message, read_adif_today, Hunter, HunterIo, Tag, WorkedEntry, BANDS};
+use crate::hunter::{base_call, station_call, parse_message, read_adif_today, Hunter, HunterIo, Tag, WorkedEntry, BANDS};
 use crate::logview::{LogClick, LogView};
 use crate::panel::Panel;
 use crate::popup::{Item, MenuCmd, PopupMenu};
@@ -1482,8 +1482,8 @@ impl App {
             return;
         }
         let Some(p) = parse_message(&d.message) else { return };
-        let call = base_call(&p.call);
-        if call == self.h.my_call() {
+        let call = station_call(&p.call);
+        if base_call(&call) == self.h.my_call() {
             return;
         }
         self.last_heard.insert((call, band.to_string()), (self.now(), d.df, d.snr));
@@ -1501,7 +1501,7 @@ impl App {
     /// Seconds since we last heard `call` on this band, for sorting the Heard column.
     fn heard_key(&self, call: &str) -> SortKey {
         let Some(band) = self.heard_band() else { return SortKey::None };
-        match self.last_heard.get(&(base_call(call), band.to_string())) {
+        match self.last_heard.get(&(station_call(call), band.to_string())) {
             Some((t, _, _)) => SortKey::Num((self.now() - t).max(0.0).floor()),
             None => SortKey::None,
         }
@@ -1509,7 +1509,7 @@ impl App {
 
     /// Audio offset (Hz) of the last decode from `call` on this band, "-" if never heard.
     fn hz_text(&self, call: &str) -> String {
-        match self.heard_band().and_then(|b| self.last_heard.get(&(base_call(call), b.to_string()))) {
+        match self.heard_band().and_then(|b| self.last_heard.get(&(station_call(call), b.to_string()))) {
             Some((_, hz, _)) => hz.to_string(),
             None => "-".into(),
         }
@@ -1530,7 +1530,7 @@ impl App {
     }
 
     fn hz_key(&self, call: &str) -> SortKey {
-        match self.heard_band().and_then(|b| self.last_heard.get(&(base_call(call), b.to_string()))) {
+        match self.heard_band().and_then(|b| self.last_heard.get(&(station_call(call), b.to_string()))) {
             Some((_, hz, _)) => SortKey::Num(*hz as f64),
             None => SortKey::None,
         }
@@ -1538,14 +1538,14 @@ impl App {
 
     /// SNR (dB) of the last decode from `call` on this band, "-" if never heard.
     fn db_text(&self, call: &str) -> String {
-        match self.heard_band().and_then(|b| self.last_heard.get(&(base_call(call), b.to_string()))) {
+        match self.heard_band().and_then(|b| self.last_heard.get(&(station_call(call), b.to_string()))) {
             Some((_, _, db)) => format!("{db:+}"),
             None => "-".into(),
         }
     }
 
     fn db_key(&self, call: &str) -> SortKey {
-        match self.heard_band().and_then(|b| self.last_heard.get(&(base_call(call), b.to_string()))) {
+        match self.heard_band().and_then(|b| self.last_heard.get(&(station_call(call), b.to_string()))) {
             Some((_, _, db)) => SortKey::Num(*db as f64),
             None => SortKey::None,
         }
@@ -1554,7 +1554,7 @@ impl App {
     /// "12s" under a minute, else whole minutes ("3m"); "-" if never heard on this band.
     fn heard_text(&self, call: &str) -> String {
         let Some(band) = self.heard_band() else { return "-".into() };
-        match self.last_heard.get(&(base_call(call), band.to_string())) {
+        match self.last_heard.get(&(station_call(call), band.to_string())) {
             None => "-".into(),
             Some((t, _, _)) => {
                 let s = (self.now() - t).max(0.0) as u64;
@@ -1645,8 +1645,8 @@ impl App {
             return;
         }
         let Some(p) = parse_message(&d.message) else { return };
-        let call = base_call(&p.call);
-        if call == self.h.my_call() {
+        let call = station_call(&p.call);
+        if base_call(&call) == self.h.my_call() {
             return;
         }
         if spots.spots_for_mode(&call, band, &self.h.mode()).is_empty() {
@@ -1667,7 +1667,7 @@ impl App {
         // (only the Spots list pulses; the Worked/Skipped list stays still)
         for t in [&mut self.spots_tree] {
             for r in t.rows.iter_mut() {
-                if r.data.as_ref().is_some_and(|d| base_call(&d.call) == call) {
+                if r.data.as_ref().is_some_and(|d| station_call(&d.call) == call) {
                     r.tags.heard = true;
                 }
             }
@@ -2009,11 +2009,11 @@ impl App {
             .iter()
             .map(|s| {
                 let refs: Vec<String> = if s.reference.is_empty() { vec![] } else { vec![s.reference.clone()] };
-                let st = if self.h.ignored.contains(&base_call(&s.activator)) {
+                let st = if self.h.ignored.contains(&station_call(&s.activator)) {
                     "Ignored"
                 } else if self.h.is_worked(&s.activator, band, &mode, &refs) {
                     "Worked"
-                } else if self.h.is_skipped(&base_call(&s.activator), band, &mode, &refs) {
+                } else if self.h.is_skipped(&station_call(&s.activator), band, &mode, &refs) {
                     "Skipped"
                 } else {
                     ""
@@ -2028,14 +2028,14 @@ impl App {
         let mono = self.now();
         for (s, worked) in rows {
             let mut tags = RowTags { worked: !worked.is_empty(), ignored: worked == "Ignored", ..Default::default() };
-            if target.as_deref() == Some(base_call(&s.activator).as_str()) {
+            if target.as_deref() == Some(station_call(&s.activator).as_str()) {
                 if calling {
                     tags.target = true;
                 } else {
                     tags.pending = true;
                 }
             }
-            if worked.is_empty() && self.heard.get(&base_call(&s.activator)).copied().unwrap_or(0.0) > mono {
+            if worked.is_empty() && self.heard.get(&station_call(&s.activator)).copied().unwrap_or(0.0) > mono {
                 tags.heard = true;
             }
             let dim = !worked.is_empty();
@@ -2053,7 +2053,7 @@ impl App {
                 _ => ParkKind::Plain,
             };
             let refs = if s.reference.is_empty() { vec![] } else { vec![s.reference.clone()] };
-            let skipped = self.h.is_skipped(&base_call(&s.activator), band, &mode, &refs);
+            let skipped = self.h.is_skipped(&station_call(&s.activator), band, &mode, &refs);
             let mut cells = vec![
                 Cell {
                     text: ago(&s.spot_time, now),
@@ -3536,7 +3536,7 @@ impl App {
             let TableEvent::Context(d, pos) = e;
             let where_ = format!("{} {}", d.ref_, d.park).trim().to_string();
             let where_ = if where_.is_empty() { "park unknown".to_string() } else { where_ };
-            let name = base_call(&d.call);
+            let name = station_call(&d.call);
             let status = match d.status.as_str() {
                 "Worked" => "Worked today",
                 "Skipped" => "Skipped today",

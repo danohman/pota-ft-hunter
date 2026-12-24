@@ -289,6 +289,36 @@ fn set_spots_fills_missing_parks() {
 }
 
 #[test]
+fn station_call_keeps_region_parts() {
+    assert_eq!(station_call("K1ABC/P"), "K1ABC");
+    assert_eq!(station_call("<w1aw/1ky>"), "W1AW/1KY");
+    assert_eq!(station_call("W1AW/4/QRP"), "W1AW/4");
+    assert_eq!(station_call("M/K1ABC"), "M/K1ABC");
+}
+
+#[test]
+fn shared_base_call_does_not_share_spots_or_worked() {
+    let mut s = T::new();
+    s.h.spots = Some(table(json!([
+        {"activator": "W1AW/2MI", "frequency": "14074", "mode": "FT8", "reference": "US-2222", "name": "Michigan"},
+    ]), s.t.get()));
+    let t = s.h.spots.clone().unwrap();
+    assert_eq!(t.spots_for_mode("W1AW/2MI", "20m", "FT8").len(), 1);
+    assert_eq!(t.spots_for_mode("W1AW/2MI/P", "20m", "FT8").len(), 1);
+    assert!(t.spots_for_mode("W1AW/1KY", "20m", "FT8").is_empty());
+    assert!(t.spots_for_mode("W1AW", "20m", "FT8").is_empty());
+
+    // the unspotted one is not called, and gets no park to be respotted at
+    s.cycle(&[dec("WD4DAN0 W1AW/1KY 73")]);
+    assert_eq!(s.n_replies(), 0);
+    let q = QsoLogged { dx_call: "W1AW/1KY".into(), tx_freq: 14_075_000, mode: "FT8".into(), ..Default::default() };
+    assert_eq!(s.h.handle_qso_logged(&q).ref_, "");
+
+    // and working it leaves the other one unworked
+    assert!(!s.h.is_worked("W1AW/2MI", "20m", "FT8", &refs(&["US-2222"])));
+}
+
+#[test]
 fn base_call_and_band() {
     assert_eq!(base_call("K1ABC/P"), "K1ABC");
     assert_eq!(base_call("VE3/K1ABC"), "K1ABC");
