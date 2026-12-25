@@ -324,6 +324,7 @@ impl Wizard {
                 },
                 Do::TestCat => app.start_cat_test(),
                 Do::TestRotator => app.start_rotator_test(),
+                Do::TestLog(kind) => app.send_test_log(kind),
                 Do::PotaSignIn => app.start_pota_sign_in(),
                 Do::PotaCancel => app.cancel_pota_sign_in(),
                 Do::PotaSignOut => app.pota_sign_out(),
@@ -453,7 +454,7 @@ impl Wizard {
                 l.section("Before you start");
                 bullet(l, "WSJT-X or WSJT-X Improved installed. It does not have to be running yet, but you need it to finish the connection.");
                 bullet(l, "Optional: sign in to pota.app, so the program can show which parks are new to you.");
-                bullet(l, "Optional: N3FJP ACLog, Log4OM, DXKeeper, HRD Logbook, N1MM Logger+ or Logger32, if you want every QSO logged there too.");
+                bullet(l, "Optional: N3FJP ACLog, Log4OM, DXKeeper, HRD Logbook, N1MM Logger+, Logger32 or Ham2K Power Logger, if you want every QSO logged there too.");
                 bullet(l, "Optional: a Yaesu FTDX101D, Kenwood TS-590S/SG/TS-890S Elecraft, Icom or Xiegu radio controlled over its COM port, for the receiver and power settings.");
                 l.y += 4.0;
                 l.section("You stay in control");

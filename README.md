@@ -169,6 +169,19 @@ WSJT-X pops up its Log QSO window after each QSO and only logs it (and tells thi
 
 Choose the program from the **Logger program** drop-down on Settings > Logging (or in the setup wizard); its switch, host and port appear below. The QSO is sent as an ADIF record with `SIG=POTA` and `SIG_INFO=<park>` when the park is confirmed (Logger32 also gets a `POTA_REF=<park>` tag). Defaults and what to enable in the other program: Log4OM UDP port 2236 (Settings > Program Configuration > Software Integration > UDP Inbound), DXKeeper base port 52000 (QSOs go to the port after it), HRD Logbook TCP 7826, N1MM Logger+ ADIF broadcast port 2333. Logger32 TCP server (default 127.0.0.1 port 52001; in Logger32 right-click the TCP panel on the status bar and choose Click to Open socket, and don't also send QSOs to it by another route or they are logged twice). These follow GridTracker's formats and have not yet been tried against the real programs; if your logger also receives QSOs straight from WSJT-X, leave ours off to avoid duplicates.
 
+### Ham2K Power Logger
+
+Choose **Ham2K Power Logger** from the **Logger program** drop-down, turn it on, and keep port 12060. The host is 127.0.0.1 when Ham2K runs on this computer, otherwise that computer's IP address. Each QSO is sent the way N1MM Logger+ sends contacts. Then, in Ham2K:
+
+1. Open your operation, choose **Integrations** and switch on **N1MM Logger+** (install it there first if asked).
+2. In its settings, set **Port** to 12060 and leave **Address** empty.
+3. After your first QSO arrives, find this computer under **QSOs Heard** and choose **Add to operation**. Until then contacts only wait there.
+4. Do step 3 again for each new operation, or after 6 hours with no contacts.
+
+The park goes into the QSO's comment (`POTA US-1234 <park name>`). Ham2K does not add it as a park reference, so add it to the QSO there if you want it in Ham2K's export.
+
+**Send Test Log**, below the chosen program's settings, sends it a made-up QSO (K0TEST at park K-TEST, 40m FT8, comment `POTA K-TEST Test Log from FT-Hunter`), even if the program is switched off. Delete it from your logger afterwards.
+
 ### ACLog
 
 With **Settings > Logging > ACLog** on, each QSO WSJT-X logs is also sent to N3FJP ACLog through its TCP API. In ACLog, turn on Settings > Application Program Interface > TCP API (default port 1100), then set the host and port with **Edit** on the Logging page. The park reference goes into ACLog's `Other` field titled `SIG_INFO` (found automatically) and into the comments as `POTA <ref> <park name>`.

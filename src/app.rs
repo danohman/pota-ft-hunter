@@ -1064,6 +1064,19 @@ impl App {
 
     // --- settings -----------------------------------------------------------------
 
+    /// Settings > Logging > Send Test Log: a made-up QSO to one logger (None = ACLog), whether or
+    /// not it is switched on. It goes nowhere else: no Worked entry and no respot.
+    pub fn send_test_log(&mut self, kind: Option<crate::loggers::Kind>) {
+        let (q, entry) = crate::loggers::test_qso(chrono::Utc::now(), self.h.my_call());
+        match kind {
+            Some(kind) => {
+                let cfg = self.s.logger(kind);
+                crate::loggers::log_qso(self.post.clone(), kind, cfg.host, cfg.port, q, entry);
+            }
+            None => AclogClient::new(self.post.clone(), self.s.aclog_host.trim(), self.s.aclog_port).log_qso(q, entry),
+        }
+    }
+
     /// Push the settings into the hunter and save them.
     pub fn settings_changed(&mut self) {
         let h = &mut self.h;

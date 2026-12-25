@@ -158,6 +158,7 @@ enum Do {
     ResetSettings,
     TestCat,
     TestRotator,
+    TestLog(Option<crate::loggers::Kind>),
     PotaSignIn,
     PotaCancel,
     PotaSignOut,
@@ -1295,7 +1296,7 @@ impl Panel {
     }
 
     fn logging_tab(&mut self, app: &mut App, l: &mut L) {
-        let (p, f) = (l.p, l.f);
+        let p = l.p;
         l.section("WSJT-X");
         let mut v = app.s.auto_log;
         l.switch_row("Press OK on WSJT-X's Log QSO window", onoff(v, "Clicks OK whenever it opens, for any QSO", "You click OK yourself"), &mut v, true, 0.0);
@@ -1316,15 +1317,6 @@ impl Panel {
         let (mut dd, mut sel, mut bufs) = (self.dd, self.lg_sel, std::mem::take(&mut self.lg_bufs));
         Self::logger_picker(l, app, &mut dd, &mut sel, &mut bufs);
         (self.dd, self.lg_sel, self.lg_bufs) = (dd, sel, bufs);
-
-        let mut v = false;
-        let soon = Rnd::new("Coming soon", &f.small_bold).pill().pad(10.0, 2.0).colors(p.surface2, p.muted);
-        let ssz = soon.size(l.ui);
-        let (rect, _) = l.switch_row("Ham2K Power Logger", "Not available yet", &mut v, false, ssz.x + 12.0);
-        if l.paint {
-            let r = Rect::from_min_size(Pos2::new(rect.right() - 40.0 - 16.0 - 12.0 - ssz.x, rect.top() + ((rect.height() - ssz.y) / 2.0).floor()), ssz);
-            soon.paint(l.ui, &l.painter(), r, false);
-        }
     }
 
     /// The logger program drop-down with, for the chosen one, its switch, the host and port
@@ -1399,7 +1391,21 @@ impl Panel {
         } else {
             KINDS[i - 1].help().to_string()
         };
-        l.paragraph(&format!("{help} Leave this off if {} already receives your QSOs straight from WSJT-X, or you would get every contact twice.", name(i)), &f.small, p.muted, w, 0.0, 8.0);
+        for line in help.lines() {
+            l.paragraph(line, &f.small, p.muted, w, 0.0, 4.0);
+        }
+        l.paragraph(&format!("Leave this off if {} already receives your QSOs straight from WSJT-X, or you would get every contact twice.", name(i)), &f.small, p.muted, w, 0.0, 8.0);
+        let b = l.small_button("Send Test Log");
+        let sz = b.size(l.ui);
+        l.y += 4.0;
+        if l.paint {
+            let r = Rect::from_min_size(Pos2::new(l.left, l.y), sz);
+            if l.button(&b, r, Id::unique("send-test-log"), valid.is_some()) {
+                l.act.push(Do::TestLog((i > 0).then(|| KINDS[i - 1])));
+            }
+        }
+        l.y += sz.y + 4.0;
+        l.paragraph(&format!("Sends a made-up QSO (K0TEST at park K-TEST, 40m FT8) to {}, even if it is switched off. The result shows in the activity log. Delete the test QSO from your logger afterwards.", name(i)), &f.small, p.muted, w, 0.0, 8.0);
     }
 
     /// Where to listen for WSJT-X, and what to set up in WSJT-X so it works.
@@ -1657,6 +1663,7 @@ impl Panel {
                 },
                 Do::TestCat => app.start_cat_test(),
                 Do::TestRotator => app.start_rotator_test(),
+                Do::TestLog(kind) => app.send_test_log(kind),
                 Do::CheckUpdate => app.check_update(true),
                 Do::RunWizard => {
                     self.close(now);

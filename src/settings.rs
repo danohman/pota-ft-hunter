@@ -102,7 +102,7 @@ pub struct Settings {
     pub rotctld_deadband: u32,
     /// bands the rotator may turn for ("20m"); on other bands it stays put and the chip says N/A
     pub rotctld_bands: Vec<String>,
-    /// Log4OM, DXKeeper, HRD Logbook, N1MM Logger+ and Logger32 by `loggers::Kind::key`
+    /// Log4OM, DXKeeper, HRD Logbook, N1MM Logger+, Logger32 and Ham2K by `loggers::Kind::key`
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub loggers: BTreeMap<String, LoggerCfg>,
     /// "" = detect: WSJT-X and WSJT-X Improved log to different folders

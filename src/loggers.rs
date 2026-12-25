@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Dan Muntz (WD4DAN)
-//! Sends each logged QSO to other logging programs as an ADIF record: Log4OM, DXKeeper,
-//! HRD Logbook, N1MM Logger+ and Logger32. The wire formats follow GridTracker (BSD-3-Clause), which
+//! Sends each logged QSO to other logging programs. Ham2K Power Logger (PoLo) gets N1MM Logger+'s
+//! `<contactinfo>` XML, which its N1MM integration listens for; Log4OM, DXKeeper, HRD Logbook,
+//! N1MM Logger+ and Logger32 get an ADIF record. The ADIF wire formats follow GridTracker (BSD-3-Clause), which
 //! logs to most of the same programs (Logger32: its user manual, chapter 32); only protocol facts were taken, no code.
 
 use std::io::Write;
@@ -9,6 +10,7 @@ use std::net::{TcpStream, ToSocketAddrs, UdpSocket};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
+use sha2::{Digest, Sha256};
 
 use crate::events::{Event, Post};
 use crate::hunter::{Tag, WorkedEntry};
@@ -21,9 +23,11 @@ pub enum Kind {
     Hrd,
     N1mm,
     Logger32,
+    Ham2k,
 }
 
-pub const KINDS: [Kind; 5] = [Kind::Log4om, Kind::Dxkeeper, Kind::Hrd, Kind::N1mm, Kind::Logger32];
+/// Drop-down order, after ACLog (user's choice: Ham2K second in the list).
+pub const KINDS: [Kind; 6] = [Kind::Ham2k, Kind::Log4om, Kind::Dxkeeper, Kind::Hrd, Kind::N1mm, Kind::Logger32];
 
 impl Kind {
     /// settings key and Settings > Logging row key
@@ -34,6 +38,7 @@ impl Kind {
             Kind::Hrd => "hrd",
             Kind::N1mm => "n1mm",
             Kind::Logger32 => "logger32",
+            Kind::Ham2k => "ham2k",
         }
     }
 
@@ -44,6 +49,7 @@ impl Kind {
             Kind::Hrd => "HRD Logbook",
             Kind::N1mm => "N1MM Logger+",
             Kind::Logger32 => "Logger32",
+            Kind::Ham2k => "Ham2K Power Logger",
         }
     }
 
@@ -54,10 +60,11 @@ impl Kind {
             Kind::Hrd => 7826,
             Kind::N1mm => 2333,
             Kind::Logger32 => 52001,
+            Kind::Ham2k => 12060,
         }
     }
 
-    /// What to switch on in the other program.
+    /// What to switch on in the other program; each line is shown as its own paragraph.
     pub fn help(self) -> &'static str {
         match self {
             Kind::Log4om => "In Log4OM 2, open Settings > Program Configuration > Software Integration > UDP Inbound (ADIF) and enable it, using the same port (default 2236).",
@@ -65,6 +72,12 @@ impl Kind {
             Kind::Hrd => "HRD Logbook must be running with its network (TCP) interface on, default port 7826. A QSO is sent as a db add command.",
             Kind::N1mm => "In N1MM Logger+, open Config > Configure Ports, Telnet/Packet Ports, Other Ports and Settings and tick Broadcast Data on the ADIF line (default port 2333).",
             Kind::Logger32 => "In Logger32, right-click the TCP panel on the status bar and choose Click to Open socket (the panel text turns blue). Mouse over the panel to see its IP address and port (default 127.0.0.1 and 52001), and enter them here. Use this instead of any other way of sending QSOs to Logger32 (JTDX-style UDP logging, JTAlert) or each QSO is logged twice. Each QSO is sent as an ADIF record, like JTDX does.",
+            Kind::Ham2k => "Set up Ham2K Power Logger like this:\n\
+                1. Open your operation, choose Integrations and switch on N1MM Logger+ (install it there first if asked).\n\
+                2. In its settings, set Port to the port above (12060) and leave Address empty.\n\
+                3. After your first QSO arrives, find this computer under QSOs Heard and choose Add to operation. Until then contacts only wait there.\n\
+                4. Do step 3 again for each new operation, or after 6 hours with no contacts.\n\
+                Host is 127.0.0.1 when Ham2K runs on this computer, otherwise that computer's IP address. The park goes into the QSO's comment; Ham2K does not add it as a park reference.",
         }
     }
 }
@@ -145,11 +158,74 @@ pub fn adif_fields(q: &QsoLogged, entry: &WorkedEntry) -> Vec<(&'static str, Str
     f
 }
 
+/// Text safe inside an XML element, on one line.
+fn xml(s: &str) -> String {
+    s.replace(['\r', '\n'], " ").replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+
+/// The QSO as N1MM Logger+'s `<contactinfo>` broadcast, for Ham2K Power Logger. Frequencies are in
+/// tens of Hz and `band` is the nominal MHz, as N1MM sends them. No `gridsquare`: PoLo files it as
+/// our own grid, not the other station's. The `ID` comes from the QSO itself, so a repeat of the
+/// same QSO is not logged twice.
+pub fn n1mm_contact(q: &QsoLogged, entry: &WorkedEntry) -> String {
+    let (t_on, _) = qso_times(q, entry);
+    let call = qso_call(q, entry);
+    let band = match entry.band.as_str() {
+        "160m" => "1.8", "80m" => "3.5", "60m" => "5", "40m" => "7", "30m" => "10", "20m" => "14", "17m" => "18",
+        "15m" => "21", "12m" => "24", "10m" => "28", "6m" => "50", "2m" => "144", "70cm" => "420", _ => "",
+    };
+    let freq = if q.tx_freq != 0 { (q.tx_freq / 10).to_string() } else { String::new() };
+    let stamp = t_on.format("%Y-%m-%d %H:%M:%S").to_string();
+    let key = format!("{}|{call}|{}|{}|{stamp}", q.my_call, entry.band, entry.mode);
+    let id: String = Sha256::digest(key.as_bytes()).iter().take(16).map(|b| format!("{b:02x}")).collect();
+    let mut s = String::from("<?xml version=\"1.0\" encoding=\"utf-8\"?><contactinfo><app>POTA FT-Hunter</app>");
+    for (tag, value) in [
+        ("timestamp", stamp),
+        ("mycall", q.my_call.clone()),
+        ("operator", q.operator_call.clone()),
+        ("band", band.to_string()),
+        ("rxfreq", freq.clone()),
+        ("txfreq", freq),
+        ("mode", entry.mode.clone()),
+        ("call", call),
+        ("snt", q.report_sent.clone()),
+        ("rcv", q.report_rcvd.clone()),
+        ("name", q.name.clone()),
+        ("comment", qso_comment(q, entry)),
+        ("ID", id),
+    ] {
+        if !value.trim().is_empty() {
+            s.push_str(&format!("<{tag}>{}</{tag}>", xml(&value)));
+        }
+    }
+    s.push_str("</contactinfo>");
+    s
+}
+
+/// The made-up QSO that "Send Test Log" sends: K0TEST at the park K-TEST on 40m.
+pub fn test_qso(now: DateTime<Utc>, my_call: String) -> (QsoLogged, WorkedEntry) {
+    let q = QsoLogged {
+        dx_call: "K0TEST".into(),
+        tx_freq: 7_200_000,
+        mode: "FT8".into(),
+        report_sent: "-12".into(),
+        report_rcvd: "-3".into(),
+        time_on: Some(now),
+        time_off: Some(now),
+        my_call,
+        ..Default::default()
+    };
+    // the park name makes qso_comment() read "POTA K-TEST Test Log from FT-Hunter"
+    (q, WorkedEntry::new("K0TEST", "40m", "FT8", Some(now), "K-TEST", "Test Log from FT-Hunter"))
+}
+
 /// The bytes to send, and the port to send them to (the setting's port, or +1 for DXKeeper).
 pub fn payload(kind: Kind, fields: &[(&str, String)], port: u16) -> (Vec<u8>, u16) {
     let adif = adif_line(fields);
     match kind {
         Kind::N1mm => (adif.into_bytes(), port),
+        // not ADIF: log_qso sends n1mm_contact() instead
+        Kind::Ham2k => unreachable!("Ham2K takes N1MM XML"),
         Kind::Logger32 => {
             // TCP, like JTDX's "send to TCP server"; Logger32 also gets the park in POTA_REF
             let mut f = fields.to_vec();
@@ -178,8 +254,9 @@ pub fn payload(kind: Kind, fields: &[(&str, String)], port: u16) -> (Vec<u8>, u1
 fn deliver(kind: Kind, host: &str, bytes: &[u8], port: u16) -> std::io::Result<()> {
     let addr = (host, port).to_socket_addrs()?.next().ok_or_else(|| std::io::Error::other("no address"))?;
     match kind {
-        Kind::Log4om | Kind::N1mm => {
+        Kind::Log4om | Kind::N1mm | Kind::Ham2k => {
             let s = UdpSocket::bind("0.0.0.0:0")?;
+            s.set_broadcast(true)?;
             s.send_to(bytes, addr)?;
         }
         Kind::Dxkeeper | Kind::Hrd | Kind::Logger32 => {
@@ -197,7 +274,10 @@ pub fn log_qso(post: Post, kind: Kind, host: String, port: u16, q: QsoLogged, en
     std::thread::Builder::new()
         .name(kind.key().into())
         .spawn(move || {
-            let (bytes, to_port) = payload(kind, &adif_fields(&q, &entry), port);
+            let (bytes, to_port) = match kind {
+                Kind::Ham2k => (n1mm_contact(&q, &entry).into_bytes(), port),
+                _ => payload(kind, &adif_fields(&q, &entry), port),
+            };
             match deliver(kind, &host, &bytes, to_port) {
                 Ok(()) => post(Event::Aclog(format!("{}: sent {} {} {}", kind.name(), entry.call, entry.band, entry.mode), Tag::Worked)),
                 Err(e) => post(Event::Aclog(format!("{} not reachable at {host}:{to_port}: {e}", kind.name()), Tag::Error)),
@@ -255,6 +335,33 @@ mod tests {
         let (q, mut e) = sample();
         e.ref_.clear();
         assert!(!String::from_utf8(payload(Kind::Logger32, &adif_fields(&q, &e), 52001).0).unwrap().contains("POTA_REF"));
+    }
+
+    #[test]
+    fn ham2k_is_n1mm_contactinfo() {
+        let (mut q, e) = sample();
+        q.comments = "73 <&>".into();
+        let x = n1mm_contact(&q, &e);
+        for part in ["<contactinfo>", "<timestamp>2026-10-24 17:03:30</timestamp>", "<mycall>WD4DAN</mycall>",
+                     "<band>14</band>", "<txfreq>1407550</txfreq>", "<mode>FT8</mode>", "<call>K1ABC/P</call>",
+                     "<snt>-10</snt>", "<rcv>-12</rcv>", "<comment>73 &lt;&amp;&gt; POTA US-1234 Test Park</comment>"] {
+            assert!(x.contains(part), "{part} missing from {x}");
+        }
+        assert!(x.ends_with("</contactinfo>") && !x.contains("gridsquare") && !x.contains("<name>"));
+        // the same QSO keeps its ID
+        assert_eq!(x, n1mm_contact(&q, &e));
+        assert_eq!(x.split("<ID>").nth(1).unwrap().split('<').next().unwrap().len(), 32);
+    }
+
+    #[test]
+    fn test_log_fields() {
+        let (q, e) = test_qso(Utc.with_ymd_and_hms(2026, 12, 25, 1, 2, 3).unwrap(), "WD4DAN".into());
+        let a = adif_line(&adif_fields(&q, &e));
+        for part in ["<CALL:6>K0TEST", "<FREQ:8>7.200000", "<BAND:3>40m", "<MODE:3>FT8", "<RST_SENT:3>-12", "<RST_RCVD:2>-3",
+                     "<SIG_INFO:6>K-TEST", "<COMMENT:35>POTA K-TEST Test Log from FT-Hunter "] {
+            assert!(a.contains(part), "{part} missing from {a}");
+        }
+        assert!(n1mm_contact(&q, &e).contains("<txfreq>720000</txfreq>"));
     }
 
     #[test]
