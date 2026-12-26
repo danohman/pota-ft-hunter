@@ -14,6 +14,7 @@ struct Rec {
     replies: Vec<Decode>,
     keep_tx: Vec<bool>,
     halts: Vec<String>,
+    watchdog_resets: u32,
     texts: Vec<String>,
     can_text: bool,
     /// results the fake Log QSO presser returns, in order (true = "pressed")
@@ -33,6 +34,10 @@ impl HunterIo for FakeIo {
     }
     fn send_halt(&mut self, id: &str) -> Result<(), String> {
         self.0.borrow_mut().halts.push(id.to_string());
+        Ok(())
+    }
+    fn reset_watchdog(&mut self, _id: &str) -> Result<(), String> {
+        self.0.borrow_mut().watchdog_resets += 1;
         Ok(())
     }
     fn can_send_text(&self) -> bool {
@@ -725,6 +730,39 @@ fn halting_the_cq_turns_the_mode_off() {
     s.hs(st());
     assert!(!s.h.cq_enabled);
     assert!(s.h.cq_stopped);
+}
+
+/// Our CQ is on the air, then Tx goes off; `watchdog` says WSJT-X's watchdog did it.
+fn cq_then_tx_off(restart: bool, watchdog: bool) -> T {
+    let mut s = T::new();
+    s.h.restart_after_watchdog = restart;
+    s.cq_on_air();
+    let mut off = st();
+    off.de_grid = "EM80HU".into();
+    off.tx_watchdog = watchdog;
+    s.hs(off);
+    s.adv(Hunter::CQ_GAP + 0.1);
+    s.tick();
+    s
+}
+
+#[test]
+fn watchdog_restarts_the_cq_with_the_presence_bypass() {
+    let s = cq_then_tx_off(true, true);
+    assert!(s.h.cq_enabled && !s.h.cq_stopped);
+    assert_eq!(s.rec.borrow().watchdog_resets, 1);
+    assert_eq!(s.rec.borrow().texts.len(), 2);
+}
+
+#[test]
+fn watchdog_or_halt_otherwise_turns_the_cq_off() {
+    // the watchdog without the bypass, and an operator halt with it
+    for (restart, watchdog) in [(false, true), (true, false)] {
+        let s = cq_then_tx_off(restart, watchdog);
+        assert!(!s.h.cq_enabled && s.h.cq_stopped);
+        assert_eq!(s.rec.borrow().watchdog_resets, 0);
+        assert_eq!(s.rec.borrow().texts.len(), 1);
+    }
 }
 
 #[test]

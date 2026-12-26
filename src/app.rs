@@ -114,6 +114,10 @@ impl HunterIo for AppIo {
         l.send(&wsjtx_udp::build_halt_tx(id, false))
     }
 
+    fn reset_watchdog(&mut self, id: &str) -> Result<(), String> {
+        self.listener.lock().unwrap().send(&wsjtx_udp::build_reset_watchdog(id))
+    }
+
     fn can_send_text(&self) -> bool {
         true
     }
@@ -1901,10 +1905,8 @@ impl App {
         });
         if self.typed.len() == 6 && hash == 0x24ac_adea_4102_5e28 && now - self.typed[0].0 <= 1.0 {
             self.typed.clear(); // a repeat needs the whole word again
-            if self.presence_off {
-                return;
-            }
             self.presence_off = true;
+            self.h.restart_after_watchdog = true;
             if self.dialog.as_ref().is_some_and(|d| d.kind == DialogKind::PresenceAsk) {
                 self.dialog = None;
                 self.presence.disarm();

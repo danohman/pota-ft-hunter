@@ -23,6 +23,7 @@ pub const REPLY: u32 = 4;
 pub const QSO_LOGGED: u32 = 5;
 pub const CLOSE: u32 = 6;
 pub const HALT_TX: u32 = 8;
+pub const FREE_TEXT: u32 = 9;
 pub const CONFIGURE: u32 = 15;
 
 /// Reply modifiers: keys "held" during the double-click. Ctrl moves Tx to the
@@ -357,6 +358,12 @@ pub fn build_reply(d: &Decode, modifiers: u8) -> Vec<u8> {
 
 pub fn build_halt_tx(client_id: &str, auto_only: bool) -> Vec<u8> {
     header(HALT_TX, client_id).bool(auto_only).bytes()
+}
+
+/// FreeText(9) with no text and "send" set: WSJT-X resets its Tx watchdog (it does for any
+/// FreeText) and selects Tx5 as it stands. It never enables Tx.
+pub fn build_reset_watchdog(client_id: &str) -> Vec<u8> {
+    header(FREE_TEXT, client_id).str("").bool(true).bytes()
 }
 
 /// Configure(15) with only the mode set: empty strings and 0xFFFFFFFF mean "no change".

@@ -392,6 +392,8 @@ pub trait HunterIo {
     /// `keep_tx`: never move Tx (answering a caller to our own CQ); `cq_on`: Auto CQ/Answer is on.
     fn send_reply(&mut self, d: &Decode, keep_tx: bool, cq_on: bool) -> Result<(), String>;
     fn send_halt(&mut self, client_id: &str) -> Result<(), String>;
+    /// Clear WSJT-X's Tx watchdog so it can transmit again.
+    fn reset_watchdog(&mut self, client_id: &str) -> Result<(), String>;
     /// Can `send_text` start our CQ at all?
     fn can_send_text(&self) -> bool;
     /// WSJT-X starts calling `text` (our CQ).
@@ -446,6 +448,8 @@ pub struct Hunter {
     log_last_try: f64,
     /// Auto CQ/Answer: call CQ when idle, answer whoever calls
     pub cq_enabled: bool,
+    /// set by the presence bypass: a CQ ended by WSJT-X's Tx watchdog is sent again
+    pub restart_after_watchdog: bool,
     /// before our call and grid, e.g. "CQ POTA"
     pub cq_text: String,
     /// our CQ is queued or on the air, nobody engaged yet
@@ -561,6 +565,7 @@ impl Hunter {
             log_presses: 0,
             log_last_try: -1e9,
             cq_enabled: false,
+            restart_after_watchdog: false,
             cq_text: "CQ".into(),
             cq_started: false,
             cq_seen_on: false,
@@ -1214,9 +1219,10 @@ impl Hunter {
             if st.tx_enabled || st.transmitting {
                 self.cq_seen_on = true;
             } else if self.cq_seen_on && self.target_.is_none() {
-                // Tx went off during our CQ with nobody engaged: the operator halted it.
+                // Tx went off during our CQ with nobody engaged: the operator halted it,
+                // or WSJT-X's Tx watchdog did.
                 self.cq_started = false;
-                if self.cq_enabled {
+                if self.cq_enabled && !(st.tx_watchdog && self.restart_cq_after_watchdog(&st.id)) {
                     self.cq_enabled = false;
                     self.log("Tx stopped during the CQ; Auto CQ/Answer turned off", Tag::Hunt);
                     self.cq_stopped = true;
@@ -2094,6 +2100,21 @@ impl Hunter {
             return true;
         }
         false
+    }
+
+    /// With the presence bypass on, clear the watchdog so `maybe_cq` sends the CQ again.
+    /// false: not allowed, or WSJT-X could not be told.
+    fn restart_cq_after_watchdog(&mut self, id: &str) -> bool {
+        if !self.restart_after_watchdog {
+            return false;
+        }
+        if let Err(e) = self.io.reset_watchdog(id) {
+            self.log(format!("Could not reset WSJT-X's Tx watchdog: {e}"), Tag::Error);
+            return false;
+        }
+        self.cq_last = self.now();
+        self.log("WSJT-X's Tx watchdog stopped the CQ; calling again", Tag::Hunt);
+        true
     }
 
     /// Auto CQ/Answer: when nothing else is going on, send our CQ.
