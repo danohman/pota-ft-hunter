@@ -184,7 +184,7 @@ The park goes into the QSO's comment (`POTA US-1234 <park name>`). Ham2K does no
 
 ### ACLog
 
-With **Settings > Logging > ACLog** on, each QSO WSJT-X logs is also sent to N3FJP ACLog through its TCP API. In ACLog, turn on Settings > Application Program Interface > TCP API (default port 1100), then set the host and port with **Edit** on the Logging page. The park reference goes into ACLog's `Other` field titled `SIG_INFO` (found automatically) and into the comments as `POTA <ref> <park name>`.
+With **Settings > Logging > ACLog** on, each QSO WSJT-X logs is also sent to N3FJP ACLog through its TCP API. In ACLog, turn on Settings > Application Program Interface > TCP API (default port 1100), then set the host and port with **Edit** on the Logging page. The park reference goes into ACLog's `Other` field titled `SIG_INFO` (found automatically) and into the comments as `POTA <ref> <park name>`. The program then searches ACLog for the QSO and shows a red line in the Activity log if ACLog doesn't show it.
 
 If ACLog already gets QSOs straight from WSJT-X (ACLog's own WSJT-X link or JTAlert), leave this off. ACLog's duplicate check only catches a double entry when the call, date, time on, band, mode and grids all match.
 
