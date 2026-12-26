@@ -765,6 +765,42 @@ fn watchdog_or_halt_otherwise_turns_the_cq_off() {
     }
 }
 
+/// Our CQ is on the air, K1ABC calls us and WSJT-X's Auto Seq answers by itself.
+fn wsjtx_answers_k1abc(max: u32) -> T {
+    let mut s = T::new();
+    s.h.set_max_attempts(max);
+    s.cq_on_air();
+    s.cycle(&[dec("WD4DAN K1ABC FN42")]);
+    s.hs(st_tx(true, false, "K1ABC"));
+    assert_eq!(s.target_call().as_deref(), Some("K1ABC"));
+    s
+}
+
+#[test]
+fn caller_wsjtx_answered_is_dropped_after_max_attempts() {
+    let mut s = wsjtx_answers_k1abc(2);
+    for _ in 0..2 {
+        s.hs(st_tx(true, true, "K1ABC"));
+        s.hs(st_tx(true, false, "K1ABC"));
+    }
+    assert!(s.halts().is_empty());
+    s.hs(st_tx(true, true, "K1ABC"));
+    assert_eq!(s.halts(), ["WSJT-X"]);
+    assert!(s.target_call().is_none());
+    assert!(s.h.cq_enabled);
+}
+
+#[test]
+fn caller_wsjtx_answered_who_replies_is_not_dropped() {
+    let mut s = wsjtx_answers_k1abc(1);
+    s.hs(st_tx(true, true, "K1ABC"));
+    s.hs(st_tx(true, false, "K1ABC"));
+    s.cycle(&[dec_at("WD4DAN K1ABC R-07", -5, 10_530_000)]);
+    s.hs(st_tx(true, true, "K1ABC"));
+    assert!(s.halts().is_empty());
+    assert_eq!(s.target_call().as_deref(), Some("K1ABC"));
+}
+
 #[test]
 fn call_now_switches_from_a_busy_station() {
     let mut s = T::new();

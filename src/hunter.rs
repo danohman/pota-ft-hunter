@@ -2076,7 +2076,7 @@ impl Hunter {
         let mut t = Target::new(call, &self.band_s(), &self.mode(), self.now());
         t.answered = true;
         t.replying = true;
-        t.heard = true;
+        // not `heard`: our calls count toward max_attempts until they answer our report
         t.seen_dx = true;
         t.saw_tx = true;
         t.ref_ = r.clone();
